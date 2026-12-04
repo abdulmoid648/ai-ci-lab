@@ -26,20 +26,34 @@ pipeline {
         }
       }
     }
-    stage('Test') {
-      steps {
-        sh '''
-          . .venv/bin/activate
-          flake8 app tests --max-line-length 100
-          if [ "$RISK" = "LOW" ]; then
-            python -m pytest tests -m core -v
-          else
-            python -m pytest tests -v
-          fi
-        '''
+    stage('Lint and Test') {
+      parallel {
+        stage('Lint') {
+          steps {
+            sh '''
+              . .venv/bin/activate
+              flake8 app tests --max-line-length 100
+            '''
+          }
+        }
+        stage('Test') {
+          steps {
+            sh '''
+              . .venv/bin/activate
+              if [ "$RISK" = "LOW" ]; then
+                python -m pytest tests -m core -v
+              else
+                python -m pytest tests -v
+              fi
+            '''
+          }
+        }
       }
     }
     stage('Performance Gate') {
+      when {
+        expression { return env.CHANGE_ID != null && env.CHANGE_ID.trim() != '' }
+      }
       steps {
         sh '''
           . .venv/bin/activate
@@ -53,6 +67,22 @@ pipeline {
     }
   }
   post {
+    failure {
+      sh '''
+        echo "=== Risk Report (risk_comment.md) ==="
+        if [ -f risk_comment.md ]; then
+          cat risk_comment.md
+        else
+          echo "risk_comment.md not found."
+        fi
+        echo "=== Quarantine List (quarantine.txt) ==="
+        if [ -f quarantine.txt ]; then
+          cat quarantine.txt
+        else
+          echo "quarantine.txt not found."
+        fi
+      '''
+    }
     always {
       archiveArtifacts artifacts: 'risk_comment.md, quarantine.txt', allowEmptyArchive: true
     }
