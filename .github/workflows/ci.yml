@@ -1,0 +1,97 @@
+name: AI-Enabled CI
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  risk:
+    runs-on: ubuntu-latest
+    outputs:
+      level: ${{ steps.risk.outputs.level }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Generate history and train model
+        run: |
+          python ml/generate_history.py
+          python ml/train.py
+
+      - name: Predict build risk
+        id: risk
+        run: |
+          git fetch origin "${{ github.base_ref }}"
+          python ml/predict_risk.py "origin/${{ github.base_ref }}"
+
+      - name: Publish risk report to job summary
+        run: cat risk_comment.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Detect flaky tests
+        run: python ml/flaky.py
+
+  test:
+    needs: risk
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Lint with flake8
+        run: flake8 app tests --max-line-length 100
+
+      - name: Run core tests (LOW risk)
+        if: needs.risk.outputs.level == 'LOW'
+        run: python -m pytest tests -m core -v
+
+      - name: Run full test suite (MEDIUM/HIGH risk)
+        if: needs.risk.outputs.level != 'LOW'
+        run: python -m pytest tests -v
+
+  perf:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Measure baseline from base branch
+        run: |
+          git fetch origin "${{ github.base_ref }}"
+          git checkout "origin/${{ github.base_ref }}" -- app
+          python -m perf.measure perf/baseline.json
+          git checkout HEAD -- app
+
+      - name: Measure current branch
+        run: python -m perf.measure perf/current.json
+
+      - name: Run performance gate
+        run: python perf/perf_gate.py
