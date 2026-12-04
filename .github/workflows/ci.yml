@@ -135,4 +135,8 @@ jobs:
         run: python -m perf.measure perf/current.json
 
       - name: Run performance gate
+        env:
+          PERF_P95_THRESHOLD: ${{ vars.PERF_P95_THRESHOLD || '10' }}
+          PERF_P99_THRESHOLD: ${{ vars.PERF_P99_THRESHOLD || '20' }}
+          PERF_MEM_THRESHOLD: ${{ vars.PERF_MEM_THRESHOLD || '15' }}
         run: python perf/perf_gate.py
