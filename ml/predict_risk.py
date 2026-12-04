@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -5,13 +6,57 @@ import sys
 import joblib
 import pandas as pd
 
-FEATURES = ["files_changed", "lines_changed", "deps_updated"]
+FEATURES = [
+    "files_changed",
+    "lines_changed",
+    "deps_updated",
+    "test_duration_trend",
+    "author_recent_commits",
+]
 
 ACTIONS = {
     "LOW": "Fast path: core tests only",
     "MEDIUM": "Full test suite",
     "HIGH": "Full test suite and extra review",
 }
+
+
+def get_author_recent_commits():
+    try:
+        author_email = subprocess.run(
+            ["git", "log", "-1", "--format=%ae"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        if not author_email:
+            return 0
+        log_out = subprocess.run(
+            ["git", "log", "--since=30 days ago", f"--author={author_email}", "--oneline"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        return len([ln for ln in log_out.splitlines() if ln.strip()])
+    except subprocess.CalledProcessError:
+        return 0
+
+
+def get_test_duration_trend():
+    env_val = os.environ.get("TEST_DURATION_TREND")
+    if env_val is not None:
+        return float(env_val)
+    if os.path.isfile("perf/baseline.json") and os.path.isfile("perf/current.json"):
+        try:
+            with open("perf/baseline.json", "r", encoding="utf-8") as f:
+                base_p95 = json.load(f).get("p95_ms", 0.0)
+            with open("perf/current.json", "r", encoding="utf-8") as f:
+                curr_p95 = json.load(f).get("p95_ms", 0.0)
+            if base_p95 > 0:
+                return round((curr_p95 - base_p95) / base_p95, 3)
+        except (ValueError, OSError):
+            pass
+    return 0.0
 
 
 def diff_features(base):
@@ -44,6 +89,8 @@ def diff_features(base):
         "files_changed": files_changed,
         "lines_changed": lines_changed,
         "deps_updated": deps_updated,
+        "test_duration_trend": get_test_duration_trend(),
+        "author_recent_commits": get_author_recent_commits(),
     }
 
 
@@ -88,6 +135,8 @@ comment_lines = [
     f"- `files_changed`: {feats['files_changed']}",
     f"- `lines_changed`: {feats['lines_changed']}",
     f"- `deps_updated`: {feats['deps_updated']}",
+    f"- `test_duration_trend`: {feats['test_duration_trend']}",
+    f"- `author_recent_commits`: {feats['author_recent_commits']}",
     "",
     "### Top 2 Risk Factors",
     "",

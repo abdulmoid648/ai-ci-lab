@@ -7,14 +7,18 @@ df = pd.DataFrame({
     "files_changed": rng.integers(1, 40, n),
     "lines_changed": rng.integers(5, 1500, n),
     "deps_updated": rng.integers(0, 8, n),
+    "test_duration_trend": np.round(rng.normal(0.05, 0.30, n), 3),
+    "author_recent_commits": rng.integers(0, 30, n),
 })
 
 score = (
-    0.04 * df["files_changed"]
-    + 0.0015 * df["lines_changed"]
-    + 0.25 * df["deps_updated"]
-    - 3.2
-    + rng.normal(0, 0.5, n)
+    0.045 * df["files_changed"]
+    + 0.0018 * df["lines_changed"]
+    + 0.28 * df["deps_updated"]
+    + 3.5 * df["test_duration_trend"]
+    - 0.12 * df["author_recent_commits"]
+    - 2.2
+    + rng.normal(0, 0.4, n)
 )
 probability = 1 / (1 + np.exp(-score))
 df["failed"] = (rng.random(n) < probability).astype(int)
